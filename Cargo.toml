@@ -3,7 +3,7 @@ name = "xmip-core-library-sql"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-repository = "https://github.com/IlleNilsson/xmip-core-library-sql"
+repository = "https://github.com/xmip-io/xmip-core-library-sql"
 description = "SQL for Xmip: delimited text, a statement's verb, literals, one INSERT, a bound parameter, and the dialects ISO SQL, T-SQL, PostgreSQL, MariaDB, Oracle Database, IBM DB2 and SQLite."
 publish.workspace = true
 

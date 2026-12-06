@@ -23,14 +23,11 @@ verbs — stays with the capability.
 | `DB2` | IBM DB2: `"…"` identifiers, their case kept, `'…'` literals with the quote doubled, bytes as `BX'…'` and back through `HEX(…)`, a value over a constant's 32 672 bytes as `CLOB(…) \|\| CLOB(…)` or `BLOB(BX'…') \|\| …`, `?`, the id asked for after the INSERT. The SQL of the db2 transport; never a Storage server's |
 | `SQLITE` | ISO's literals, a BLOB back through `hex(…)`, `?`, `RETURNING` |
 
-Until 2026-09-24 the SQL transports, the SQL script archive and the SQL
-contract each wrote the doubling rule themselves, and two far ends read an
-identifier's doubled delimiter as its end. Until 2026-10-12 the transport capability and the
-archive capability each had a dialect of their own, every SQL technology
-filled both, and the transport and the contract each read a statement's verb
-their own way. The owner, 2026-10-12: *Well I guess that SQL should live
-under a more common repo/module if it is shared between domains?* and *Go
-ahead, it does not fit under archive* (ADR-0044, amendment 2026-10-12).
+One copy, because copies drifted: two far ends once read an identifier's
+doubled delimiter as its end. The owner, 2026-10-12: *Well I guess that SQL
+should live under a more common repo/module if it is shared between
+domains?* and *Go ahead, it does not fit under archive* (ADR-0044,
+amendment 2026-10-12).
 
 Oracle is a transport's SQL and nothing more (the owner, 2026-10-14: *we do
 not want Oracle in the core, foundation of Xmip ... As a transport we shall
@@ -38,3 +35,8 @@ have MySQL and OracleDB and IBM DB2*): `ORACLE` writes plain SQL, never
 PL/SQL, and no Storage server speaks it.
 
 `architecture.toml` carries the maturity.
+
+## Verification
+
+The included workflow is manual-only and calls the versioned shared workflow at
+`xmip-io/.github@v1`.

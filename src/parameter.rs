@@ -57,7 +57,7 @@ impl Dialect {
             return Some(rest.find('\n').map_or("", |end| &rest[end..]));
         }
         if let Some(body) = rest.strip_prefix("/*") {
-            return Some(body.find("*/").map_or("", |end| &body[end + 2..]));
+            return Some(body.split_once("*/").map_or("", |(_, after)| after));
         }
         let next = rest.chars().next()?;
         if next == self.identifier.open {

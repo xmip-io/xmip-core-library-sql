@@ -48,15 +48,14 @@ fn binary(text: &str) -> Option<Vec<u8>> {
 /// One literal — `N'…'`, `'…'` or `0x…` — and what follows it.
 fn literal(rest: &str) -> Option<(Literal, &str)> {
     let rest = rest.trim_start();
-    if rest.starts_with("0x") || rest.starts_with("0X") {
-        let digits = &rest[2..];
+    if let Some(digits) = rest.strip_prefix("0x").or_else(|| rest.strip_prefix("0X")) {
         let end = digits
             .find(|c: char| !c.is_ascii_hexdigit())
             .unwrap_or(digits.len());
-        let bytes = binary(&rest[..2 + end])?;
-        return Some((Literal::Bytes(bytes), &digits[end..]));
+        let (literal, after) = rest.split_at(2 + end);
+        return Some((Literal::Bytes(binary(literal)?), after));
     }
-    let quoted = rest.strip_prefix('N').unwrap_or(rest);
+    let quoted = rest.trim_prefix('N');
     let (value, after) = Delimiter::STRING.unquote_prefix(quoted).ok()?;
     Some((Literal::Text(value), after))
 }

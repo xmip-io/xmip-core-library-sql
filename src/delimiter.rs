@@ -144,7 +144,7 @@ mod tests {
         }
         let failure = Delimiter::BRACKET
             .unquote_prefix("[open")
-            .expect_err("open");
+            .expect_err("what stays open should fail");
         assert!(failure.message.contains("not terminated"), "{failure}");
     }
 }

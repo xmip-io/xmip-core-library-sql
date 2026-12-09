@@ -116,25 +116,29 @@ fn read(rest: &str, backslash: bool) -> Option<(Literal, &str)> {
                 value.push(quote);
             }
             c if c == quote => return Some((Literal::Text(value), &rest[at + 2..])),
-            '\\' if backslash => value.push_str(&unescape(chars.next()?.1)),
+            '\\' if backslash => unescape(&mut value, chars.next()?.1),
             other => value.push(other),
         }
     }
 }
 
-/// What the server makes of a backslash and `escaped`.
-fn unescape(escaped: char) -> String {
-    match escaped {
-        '0' => "\0".into(),
-        'n' => "\n".into(),
-        'r' => "\r".into(),
-        't' => "\t".into(),
-        'b' => "\u{8}".into(),
-        'Z' => "\u{1a}".into(),
+/// What the server makes of a backslash and `escaped`, onto `value`.
+fn unescape(value: &mut String, escaped: char) {
+    let undone = match escaped {
+        '0' => '\0',
+        'n' => '\n',
+        'r' => '\r',
+        't' => '\t',
+        'b' => '\u{8}',
+        'Z' => '\u{1a}',
         // A LIKE wildcard keeps its backslash, as the server keeps it.
-        '%' | '_' => format!("\\{escaped}"),
-        other => other.to_string(),
-    }
+        '%' | '_' => {
+            value.push('\\');
+            escaped
+        }
+        other => other,
+    };
+    value.push(undone);
 }
 
 #[cfg(test)]

@@ -124,11 +124,10 @@ fn literal(rest: &str) -> Option<(Literal, &str)> {
 /// One piece: `'…'`, `BX'…'`, or either inside `CLOB(…)` or `BLOB(…)`.
 fn piece(rest: &str) -> Option<(Literal, &str)> {
     for function in ["CLOB(", "BLOB("] {
-        if rest
-            .get(..function.len())
-            .is_some_and(|head| head.eq_ignore_ascii_case(function))
+        if let Some((head, inner)) = rest.split_at_checked(function.len())
+            && head.eq_ignore_ascii_case(function)
         {
-            let (inner, after) = piece(rest[function.len()..].trim_start())?;
+            let (inner, after) = piece(inner.trim_start())?;
             return Some((inner, after.trim_start().strip_prefix(')')?));
         }
     }
@@ -136,9 +135,8 @@ fn piece(rest: &str) -> Option<(Literal, &str)> {
         .strip_prefix("BX'")
         .or_else(|| rest.strip_prefix("bx'"))
     {
-        let end = quoted.find('\'')?;
-        let bytes = hex::decode(&quoted[..end]).ok()?;
-        return Some((Literal::Bytes(bytes), &quoted[end + 1..]));
+        let (digits, after) = quoted.split_once('\'')?;
+        return Some((Literal::Bytes(hex::decode(digits).ok()?), after));
     }
     let (text, after) = Delimiter::STRING.unquote_prefix(rest).ok()?;
     Some((Literal::Text(text), after))

@@ -67,9 +67,10 @@ fn opens(rest: &str) -> bool {
 /// One literal — `HEXTORAW('…')`, `q'[…]'` or `nq'[…]'`, `N'…'` or `'…'`,
 /// each prefix in any case — and what follows it.
 fn literal(rest: &str) -> Option<(Literal, &str)> {
-    let head = rest.get(..HEXTORAW.len());
-    if head.is_some_and(|head| head.eq_ignore_ascii_case(HEXTORAW)) {
-        let inner = rest[HEXTORAW.len()..].trim_start();
+    if let Some((head, inner)) = rest.split_at_checked(HEXTORAW.len())
+        && head.eq_ignore_ascii_case(HEXTORAW)
+    {
+        let inner = inner.trim_start();
         let (digits, after) = Delimiter::STRING.unquote_prefix(inner).ok()?;
         let after = after.trim_start().strip_prefix(')')?;
         return Some((Literal::Bytes(binary(&digits)?), after));
@@ -93,7 +94,7 @@ fn national(rest: &str) -> Option<&str> {
 /// What follows the `q'` or `nq'`, in any case, `rest` opens with: the
 /// opening delimiter and on; `None` where `rest` opens with neither.
 fn alternative(rest: &str) -> Option<&str> {
-    let rest = rest.strip_prefix(['N', 'n']).unwrap_or(rest);
+    let rest = rest.trim_prefix(['N', 'n']);
     rest.strip_prefix(['Q', 'q'])?.strip_prefix('\'')
 }
 

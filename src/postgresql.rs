@@ -64,10 +64,8 @@ fn literal(rest: &str) -> Option<(Literal, &str)> {
         return Some((Literal::Text(text), after));
     }
     if let Some(tag) = dollar_tag(rest) {
-        let body = &rest[tag.len()..];
-        let end = body.find(tag)?;
-        let after = &body[end + tag.len()..];
-        return Some((Literal::Text(body[..end].to_string()), after));
+        let (text, after) = rest[tag.len()..].split_once(tag)?;
+        return Some((Literal::Text(text.to_string()), after));
     }
     let (text, after) = Delimiter::STRING.unquote_prefix(rest).ok()?;
     Some((Literal::Text(text), after))
@@ -84,13 +82,12 @@ fn escape_string(rest: &str) -> Option<&str> {
 /// letters, digits and underscores not starting with a digit, then `$` —
 /// or `None` where `rest` opens with none; `$1` is a parameter.
 fn dollar_tag(rest: &str) -> Option<&str> {
-    let name = rest.strip_prefix('$')?;
-    let end = name.find('$')?;
-    let mut chars = name[..end].chars();
+    let (name, _) = rest.strip_prefix('$')?.split_once('$')?;
+    let mut chars = name.chars();
     let named = chars.next().is_none_or(|first| {
         (first.is_alphabetic() || first == '_') && chars.all(|c| c.is_alphanumeric() || c == '_')
     });
-    named.then(|| &rest[..end + 2])
+    named.then(|| &rest[..name.len() + 2])
 }
 
 /// An escape string's text from its opening quote, and what follows it: a

@@ -171,7 +171,8 @@ impl Dialect {
         let end = rest
             .find(|c: char| !(c.is_alphanumeric() || self.bare.contains(&c)))
             .unwrap_or(rest.len());
-        (end > 0).then(|| (rest[..end].to_string(), &rest[end..]))
+        let (word, after) = rest.split_at(end);
+        (!word.is_empty()).then(|| (word.to_string(), after))
     }
 
     /// `INSERT INTO <table> (<column>) VALUES (<value>)` taken apart: the
@@ -208,9 +209,8 @@ impl Dialect {
 /// `rest` after `word`, matched without regard to case; `None` where
 /// `rest` does not open with it.
 fn strip_word<'a>(rest: &'a str, word: &str) -> Option<&'a str> {
-    let rest = rest.trim_start();
-    let head = rest.get(..word.len())?;
-    head.eq_ignore_ascii_case(word).then(|| &rest[word.len()..])
+    let (head, after) = rest.trim_start().split_at_checked(word.len())?;
+    head.eq_ignore_ascii_case(word).then_some(after)
 }
 
 #[cfg(test)]

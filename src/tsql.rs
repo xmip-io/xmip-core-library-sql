@@ -29,7 +29,10 @@ pub const TSQL: Dialect = Dialect {
 
 /// `text` as a Unicode string literal: `N`, quoted, every quote doubled.
 fn text(text: &str) -> String {
-    format!("N{}", Delimiter::STRING.quote(text))
+    let mut out = String::with_capacity(text.len().saturating_add(3));
+    out.push('N');
+    Delimiter::STRING.quote_into(text, &mut out);
+    out
 }
 
 /// `bytes` as the binary literal: `0x` then two lower-case digits a byte.
@@ -52,8 +55,8 @@ fn literal(rest: &str) -> Option<(Literal, &str)> {
         let end = digits
             .find(|c: char| !c.is_ascii_hexdigit())
             .unwrap_or(digits.len());
-        let (literal, after) = rest.split_at(2 + end);
-        return Some((Literal::Bytes(binary(literal)?), after));
+        let (digits, after) = digits.split_at_checked(end)?;
+        return Some((Literal::Bytes(hex::decode(digits).ok()?), after));
     }
     let quoted = rest.trim_prefix('N');
     let (value, after) = Delimiter::STRING.unquote_prefix(quoted).ok()?;

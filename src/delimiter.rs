@@ -40,7 +40,14 @@ impl Delimiter {
     /// `text` between the delimiters, every closing delimiter in it doubled.
     #[must_use]
     pub fn quote(self, text: &str) -> String {
-        let mut out = String::with_capacity(text.len() + 2);
+        let mut out = String::with_capacity(text.len().saturating_add(2));
+        self.quote_into(text, &mut out);
+        out
+    }
+
+    /// `text` between the delimiters, every closing delimiter in it
+    /// doubled, written onto the end of `out`.
+    pub(crate) fn quote_into(self, text: &str, out: &mut String) {
         out.push(self.open);
         for character in text.chars() {
             out.push(character);
@@ -49,7 +56,6 @@ impl Delimiter {
             }
         }
         out.push(self.close);
-        out
     }
 
     /// The run `reader` stands at, read past its closing delimiter, the

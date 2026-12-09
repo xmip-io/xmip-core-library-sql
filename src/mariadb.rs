@@ -49,7 +49,7 @@ pub const MARIADB_NO_BACKSLASH_ESCAPES: Dialect = Dialect {
 /// `text` as a string literal: quoted, a quote doubled, and a backslash, a
 /// NUL and the line ends each written as its escape.
 fn text(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + 2);
+    let mut out = String::with_capacity(text.len().saturating_add(2));
     out.push('\'');
     for c in text.chars() {
         match c {
@@ -100,13 +100,14 @@ fn literal_plain(rest: &str) -> Option<(Literal, &str)> {
 /// the server would undo, undone, a backslash one among them where
 /// `backslash` says the mode reads it.
 fn read(rest: &str, backslash: bool) -> Option<(Literal, &str)> {
-    if rest.starts_with("X'") || rest.starts_with("x'") {
-        let end = rest[2..].find('\'')? + 3;
-        let bytes = binary(&rest[..end])?;
-        return Some((Literal::Bytes(bytes), &rest[end..]));
+    if let Some(quoted) = rest.strip_prefix("X'").or_else(|| rest.strip_prefix("x'")) {
+        let (digits, after) = quoted.split_once('\'')?;
+        return Some((Literal::Bytes(hex::decode(digits).ok()?), after));
     }
-    let quote = rest.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
-    let mut chars = rest[1..].char_indices().peekable();
+    let mut opening = rest.chars();
+    let quote = opening.next().filter(|c| matches!(c, '\'' | '"'))?;
+    let body = opening.as_str();
+    let mut chars = body.char_indices().peekable();
     let mut value = String::new();
     loop {
         let (at, c) = chars.next()?;
@@ -115,7 +116,9 @@ fn read(rest: &str, backslash: bool) -> Option<(Literal, &str)> {
                 chars.next();
                 value.push(quote);
             }
-            c if c == quote => return Some((Literal::Text(value), &rest[at + 2..])),
+            c if c == quote => {
+                return Some((Literal::Text(value), body.get(at..)?.strip_prefix(quote)?));
+            }
             '\\' if backslash => unescape(&mut value, chars.next()?.1),
             other => value.push(other),
         }

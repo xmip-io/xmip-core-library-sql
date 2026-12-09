@@ -102,7 +102,8 @@ fn alternative(rest: &str) -> Option<&str> {
 /// its closing quote; `None` where the delimiter is a space, a tab, a line
 /// end or a quote, or the literal never closes.
 fn alternatively(quoted: &str) -> Option<(String, &str)> {
-    let open = quoted.chars().next()?;
+    let mut opening = quoted.chars();
+    let open = opening.next()?;
     if matches!(open, ' ' | '\t' | '\r' | '\n' | '\'') {
         return None;
     }
@@ -113,12 +114,13 @@ fn alternatively(quoted: &str) -> Option<(String, &str)> {
         '(' => ')',
         other => other,
     };
-    let inner = &quoted[open.len_utf8()..];
-    let (end, _) = inner
+    let inner = opening.as_str();
+    // The closing delimiter and a quote: what follows each closing one.
+    let closing = |at: usize| inner.get(at..)?.strip_prefix(close)?.strip_prefix('\'');
+    let (end, after) = inner
         .match_indices(close)
-        .find(|&(at, _)| inner[at + close.len_utf8()..].starts_with('\''))?;
-    let after = &inner[end + close.len_utf8() + 1..];
-    Some((inner[..end].to_string(), after))
+        .find_map(|(at, _)| Some((at, closing(at)?)))?;
+    Some((inner.get(..end)?.to_string(), after))
 }
 
 #[cfg(test)]

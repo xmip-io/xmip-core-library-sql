@@ -53,6 +53,10 @@ pub struct Dialect {
 
 /// How an INSERT answers the id of the row it made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::enum_variant_names,
+    reason = "RETURNING is the clause's own word, as OUTPUT is T-SQL's"
+)]
 pub enum Returning {
     /// T-SQL's `OUTPUT INSERTED.<column>`, between the columns and `VALUES`.
     Output,
@@ -108,11 +112,14 @@ impl Dialect {
     /// table in a schema and `Archive` keeps its case.
     #[must_use]
     pub fn quote_table(&self, table: &str) -> String {
-        table
-            .split('.')
-            .map(|segment| self.quote_identifier(segment))
-            .collect::<Vec<_>>()
-            .join(".")
+        let mut quoted = String::with_capacity(table.len().saturating_add(2));
+        for (at, segment) in table.split('.').enumerate() {
+            if at > 0 {
+                quoted.push('.');
+            }
+            self.identifier.quote_into(segment, &mut quoted);
+        }
+        quoted
     }
 
     /// `text` as this dialect's string literal.

@@ -1,4 +1,11 @@
 #![forbid(unsafe_code)]
+// A Party's text is read here: every offset, length and index is checked
+// and refused when it does not fit, never wrapped or a panic. A test's own
+// text, written beside it, is not a Party's.
+#![cfg_attr(
+    not(test),
+    warn(clippy::arithmetic_side_effects, clippy::indexing_slicing)
+)]
 
 //! SQL for Xmip, one copy for every domain that speaks it: the SQL
 //! transports and their far ends, the archives in a SQL table and the SQL

@@ -29,7 +29,10 @@ pub const TSQL: Dialect = Dialect {
 
 /// `text` as a Unicode string literal: `N`, quoted, every quote doubled.
 fn text(text: &str) -> String {
-    format!("N{}", Delimiter::STRING.quote(text))
+    let mut out = String::with_capacity(text.len().saturating_add(3));
+    out.push('N');
+    Delimiter::STRING.quote_into(text, &mut out);
+    out
 }
 
 /// `bytes` as the binary literal: `0x` then two lower-case digits a byte.
@@ -48,15 +51,14 @@ fn binary(text: &str) -> Option<Vec<u8>> {
 /// One literal — `N'…'`, `'…'` or `0x…` — and what follows it.
 fn literal(rest: &str) -> Option<(Literal, &str)> {
     let rest = rest.trim_start();
-    if rest.starts_with("0x") || rest.starts_with("0X") {
-        let digits = &rest[2..];
+    if let Some(digits) = rest.strip_prefix("0x").or_else(|| rest.strip_prefix("0X")) {
         let end = digits
             .find(|c: char| !c.is_ascii_hexdigit())
             .unwrap_or(digits.len());
-        let bytes = binary(&rest[..2 + end])?;
-        return Some((Literal::Bytes(bytes), &digits[end..]));
+        let (digits, after) = digits.split_at_checked(end)?;
+        return Some((Literal::Bytes(hex::decode(digits).ok()?), after));
     }
-    let quoted = rest.strip_prefix('N').unwrap_or(rest);
+    let quoted = rest.trim_prefix('N');
     let (value, after) = Delimiter::STRING.unquote_prefix(quoted).ok()?;
     Some((Literal::Text(value), after))
 }

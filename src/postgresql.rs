@@ -39,9 +39,10 @@ pub const POSTGRESQL: Dialect = Dialect {
     returning: Returning::Returning,
 };
 
-/// `bytes` in the bytea hex form, as a string literal: `'\x6bff'`.
+/// `bytes` in the bytea hex form, as a string literal: `'\x6bff'`. Hex
+/// digits hold no quote, so the literal is written whole at once.
 fn bytes(bytes: &[u8]) -> String {
-    standard::text(&format!("\\x{}", hex::encode(bytes)))
+    format!("'\\x{}'", hex::encode(bytes))
 }
 
 /// The bytes a value in the bytea hex form names, or `None` where `text` is
@@ -64,10 +65,8 @@ fn literal(rest: &str) -> Option<(Literal, &str)> {
         return Some((Literal::Text(text), after));
     }
     if let Some(tag) = dollar_tag(rest) {
-        let body = &rest[tag.len()..];
-        let end = body.find(tag)?;
-        let after = &body[end + tag.len()..];
-        return Some((Literal::Text(body[..end].to_string()), after));
+        let (text, after) = rest.strip_prefix(tag)?.split_once(tag)?;
+        return Some((Literal::Text(text.to_string()), after));
     }
     let (text, after) = Delimiter::STRING.unquote_prefix(rest).ok()?;
     Some((Literal::Text(text), after))
@@ -84,13 +83,15 @@ fn escape_string(rest: &str) -> Option<&str> {
 /// letters, digits and underscores not starting with a digit, then `$` —
 /// or `None` where `rest` opens with none; `$1` is a parameter.
 fn dollar_tag(rest: &str) -> Option<&str> {
-    let name = rest.strip_prefix('$')?;
-    let end = name.find('$')?;
-    let mut chars = name[..end].chars();
+    let (name, _) = rest.strip_prefix('$')?.split_once('$')?;
+    let mut chars = name.chars();
     let named = chars.next().is_none_or(|first| {
         (first.is_alphabetic() || first == '_') && chars.all(|c| c.is_alphanumeric() || c == '_')
     });
-    named.then(|| &rest[..end + 2])
+    if !named {
+        return None;
+    }
+    rest.get(..name.len().checked_add(2)?)
 }
 
 /// An escape string's text from its opening quote, and what follows it: a
@@ -109,7 +110,8 @@ fn escaped(quoted: &str) -> Option<(String, &str)> {
             '\'' if chars.next_if(|&(_, next)| next == '\'').is_some() => value.push(b'\''),
             '\'' => {
                 let text = String::from_utf8(value).ok()?;
-                return (!text.contains('\0')).then(|| (text, &body[at + 1..]));
+                let after = body.get(at..)?.strip_prefix('\'')?;
+                return (!text.contains('\0')).then_some((text, after));
             }
             '\\' => unescape(&mut chars, &mut value)?,
             other => push(&mut value, other),
@@ -127,10 +129,13 @@ fn unescape(chars: &mut Peekable<CharIndices<'_>>, value: &mut Vec<u8>) -> Optio
         'r' => value.push(b'\r'),
         't' => value.push(b'\t'),
         '0'..='7' => {
-            let rest = digits(chars, 8, 2).unwrap_or((0, 0));
+            let (low, read) = digits(chars, 8, 2).unwrap_or((0, 0));
             let high = escaped.to_digit(8)?;
-            // The server keeps the low byte of `\ooo`, as it does.
-            let octal = (high << (3 * rest.1)) | rest.0;
+            // The first digit above the ones after it; the server keeps the
+            // low byte of `\ooo`, as it does.
+            let octal = high
+                .checked_mul(8u32.checked_pow(read)?)?
+                .checked_add(low)?;
             value.push(u8::try_from(octal & 0xff).ok()?);
         }
         'x' => match digits(chars, 16, 2) {
@@ -148,7 +153,11 @@ fn unescape(chars: &mut Peekable<CharIndices<'_>>, value: &mut Vec<u8>) -> Optio
                         .and_then(|_| chars.next().filter(|&(_, c)| c == 'u'))
                         .and_then(|_| exactly(chars, 4))?;
                     let low = low.checked_sub(0xdc00).filter(|low| *low < 0x400)?;
-                    0x10000 + ((point - 0xd800) << 10) + low
+                    point
+                        .checked_sub(0xd800)?
+                        .checked_mul(0x400)?
+                        .checked_add(0x10000)?
+                        .checked_add(low)?
                 }
                 point => point,
             };
@@ -162,12 +171,16 @@ fn unescape(chars: &mut Peekable<CharIndices<'_>>, value: &mut Vec<u8>) -> Optio
 /// Up to `most` digits in `radix`, and how many were read; `None` where
 /// none were.
 fn digits(chars: &mut Peekable<CharIndices<'_>>, radix: u32, most: u32) -> Option<(u32, u32)> {
-    let mut read = (0, 0);
+    let mut read = (0_u32, 0_u32);
     while read.1 < most {
         let Some((_, digit)) = chars.next_if(|&(_, c)| c.is_digit(radix)) else {
             break;
         };
-        read = (read.0 * radix + digit.to_digit(radix)?, read.1 + 1);
+        let value = read
+            .0
+            .checked_mul(radix)?
+            .checked_add(digit.to_digit(radix)?)?;
+        read = (value, read.1.checked_add(1)?);
     }
     (read.1 > 0).then_some(read)
 }

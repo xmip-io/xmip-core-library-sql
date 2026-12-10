@@ -65,9 +65,8 @@ fn hex_literal(rest: &str) -> Option<(Literal, &str)> {
     let quoted = rest
         .strip_prefix("X'")
         .or_else(|| rest.strip_prefix("x'"))?;
-    let end = quoted.find('\'')?;
-    let bytes = hex::decode(&quoted[..end]).ok()?;
-    Some((Literal::Bytes(bytes), &quoted[end + 1..]))
+    let (digits, after) = quoted.split_once('\'')?;
+    Some((Literal::Bytes(hex::decode(digits).ok()?), after))
 }
 
 #[cfg(test)]

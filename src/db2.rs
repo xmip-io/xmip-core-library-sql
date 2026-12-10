@@ -44,45 +44,64 @@ const MOST: usize = 32_672;
 /// literal would hold more than [`MOST`] bytes.
 fn text(text: &str) -> String {
     let quoted = standard::text(text);
-    if quoted.len() - 2 <= MOST {
+    if quoted.len().saturating_sub(2) <= MOST {
         return quoted;
     }
-    pieces(text)
-        .into_iter()
-        .map(|piece| format!("CLOB({})", standard::text(piece)))
-        .collect::<Vec<_>>()
-        .join(" || ")
+    let mut written = String::with_capacity(quoted.len());
+    for (at, piece) in pieces(text).into_iter().enumerate() {
+        if at > 0 {
+            written.push_str(" || ");
+        }
+        written.push_str("CLOB(");
+        Delimiter::STRING.quote_into(piece, &mut written);
+        written.push(')');
+    }
+    written
 }
 
 /// `text` cut at character boundaries into pieces whose literals hold at
-/// most [`MOST`] bytes each, a doubled quote counted twice.
+/// most [`MOST`] bytes each, a doubled quote counted twice; a piece holds
+/// one character at least.
 fn pieces(text: &str) -> Vec<&str> {
     let mut pieces = Vec::new();
-    let (mut start, mut weight) = (0, 0);
-    for (at, c) in text.char_indices() {
-        let width = c.len_utf8() + usize::from(c == '\'');
-        if weight + width > MOST {
-            pieces.push(&text[start..at]);
-            (start, weight) = (at, 0);
-        }
-        weight += width;
+    let mut rest = text;
+    while !rest.is_empty() {
+        let mut weight = 0usize;
+        let end = rest
+            .char_indices()
+            .find_map(|(at, c)| {
+                let width = c.len_utf8().saturating_add(usize::from(c == '\''));
+                weight = weight.saturating_add(width);
+                (weight > MOST && at > 0).then_some(at)
+            })
+            .unwrap_or(rest.len());
+        let (piece, after) = rest.split_at_checked(end).unwrap_or((rest, ""));
+        pieces.push(piece);
+        rest = after;
     }
-    pieces.push(&text[start..]);
     pieces
 }
+
+/// The most bytes one binary constant's digits spell.
+const PIECE: usize = MOST / 2;
 
 /// `bytes` as one binary string constant, or as its pieces concatenated
 /// as large objects where one constant would hold more than [`MOST`]
 /// digits.
 fn bytes(bytes: &[u8]) -> String {
-    if bytes.len() * 2 <= MOST {
+    if bytes.len() <= PIECE {
         return format!("BX'{}'", hex::encode(bytes));
     }
-    bytes
-        .chunks(MOST / 2)
-        .map(|piece| format!("BLOB(BX'{}')", hex::encode(piece)))
-        .collect::<Vec<_>>()
-        .join(" || ")
+    let mut written = String::with_capacity(bytes.len().saturating_mul(2));
+    for (at, piece) in bytes.chunks(PIECE).enumerate() {
+        if at > 0 {
+            written.push_str(" || ");
+        }
+        written.push_str("BLOB(BX'");
+        written.push_str(&hex::encode(piece));
+        written.push_str("')");
+    }
+    written
 }
 
 /// `HEX(<column>)`: a binary column spelled out, two digits a byte.
@@ -124,11 +143,10 @@ fn literal(rest: &str) -> Option<(Literal, &str)> {
 /// One piece: `'…'`, `BX'…'`, or either inside `CLOB(…)` or `BLOB(…)`.
 fn piece(rest: &str) -> Option<(Literal, &str)> {
     for function in ["CLOB(", "BLOB("] {
-        if rest
-            .get(..function.len())
-            .is_some_and(|head| head.eq_ignore_ascii_case(function))
+        if let Some((head, inner)) = rest.split_at_checked(function.len())
+            && head.eq_ignore_ascii_case(function)
         {
-            let (inner, after) = piece(rest[function.len()..].trim_start())?;
+            let (inner, after) = piece(inner.trim_start())?;
             return Some((inner, after.trim_start().strip_prefix(')')?));
         }
     }
@@ -136,9 +154,8 @@ fn piece(rest: &str) -> Option<(Literal, &str)> {
         .strip_prefix("BX'")
         .or_else(|| rest.strip_prefix("bx'"))
     {
-        let end = quoted.find('\'')?;
-        let bytes = hex::decode(&quoted[..end]).ok()?;
-        return Some((Literal::Bytes(bytes), &quoted[end + 1..]));
+        let (digits, after) = quoted.split_once('\'')?;
+        return Some((Literal::Bytes(hex::decode(digits).ok()?), after));
     }
     let (text, after) = Delimiter::STRING.unquote_prefix(rest).ok()?;
     Some((Literal::Text(text), after))

@@ -20,14 +20,22 @@ impl Dialect {
     /// stays.
     #[must_use]
     pub fn bound(&self, statement: &str, literal: &str) -> String {
-        let mut written = String::with_capacity(statement.len() + literal.len());
+        let mut written = String::with_capacity(statement.len().saturating_add(literal.len()));
         let mut rest = statement;
         // Whether the text so far ends inside a word: a literal's prefix
         // (`E'`, `q'`, `$$`) opens one only at a word's start.
         let mut word = false;
-        while let Some(next) = rest.chars().next() {
+        loop {
+            let mut chars = rest.chars();
+            let Some(next) = chars.next() else {
+                break;
+            };
             if let Some(after) = self.unbound(rest, word) {
-                written.push_str(&rest[..rest.len() - after.len()]);
+                // `after` ends `rest`: what is before it is the run, as written.
+                let (run, _) = rest
+                    .split_at_checked(rest.len().saturating_sub(after.len()))
+                    .unwrap_or((rest, ""));
+                written.push_str(run);
                 rest = after;
                 word = false;
                 continue;
@@ -41,7 +49,7 @@ impl Dialect {
                 continue;
             }
             written.push(next);
-            rest = &rest[next.len_utf8()..];
+            rest = chars.as_str();
             word = next.is_alphanumeric() || matches!(next, '_' | '$');
         }
         written
@@ -54,10 +62,14 @@ impl Dialect {
     /// says the text is not inside a word.
     fn unbound<'a>(&self, rest: &'a str, word: bool) -> Option<&'a str> {
         if self.line_comments.iter().any(|open| rest.starts_with(open)) {
-            return Some(rest.find('\n').map_or("", |end| &rest[end..]));
+            return Some(
+                rest.find('\n')
+                    .and_then(|end| rest.get(end..))
+                    .unwrap_or_default(),
+            );
         }
         if let Some(body) = rest.strip_prefix("/*") {
-            return Some(body.find("*/").map_or("", |end| &body[end + 2..]));
+            return Some(body.split_once("*/").map_or("", |(_, after)| after));
         }
         let next = rest.chars().next()?;
         if next == self.identifier.open {
